@@ -1,0 +1,39 @@
+BEFORE (view, no index):
+ WindowAgg  (cost=704.96..715.84 rows=544 width=24) (actual time=5.582..6.215 rows=544 loops=1)
+  Buffers: shared hit=430
+  ->  Sort  (cost=704.96..706.32 rows=544 width=16) (actual time=5.572..5.617 rows=544 loops=1)
+        Sort Key: m.kickoff_utc
+        Sort Method: quicksort  Memory: 67kB
+        Buffers: shared hit=430
+        ->  Append  (cost=0.00..680.24 rows=544 width=16) (actual time=0.024..5.370 rows=544 loops=1)
+              Buffers: shared hit=430
+              ->  Seq Scan on fact_match m  (cost=0.00..338.76 rows=272 width=16) (actual time=0.024..2.313 rows=272 loops=1)
+                    Filter: (is_finished AND (home_team_id = 6))
+                    Rows Removed by Filter: 9520
+                    Buffers: shared hit=215
+              ->  Seq Scan on fact_match m_1  (cost=0.00..338.76 rows=272 width=16) (actual time=0.015..3.003 rows=272 loops=1)
+                    Filter: (is_finished AND (away_team_id = 6))
+                    Rows Removed by Filter: 9520
+                    Buffers: shared hit=215
+Planning Time: 0.482 ms
+Execution Time: 6.286 ms 
+
+AFTER (materialized view + index):
+ WindowAgg  (cost=265.02..275.90 rows=544 width=24) (actual time=0.511..0.940 rows=544 loops=1)
+  Buffers: shared hit=115
+  ->  Sort  (cost=265.02..266.38 rows=544 width=16) (actual time=0.504..0.531 rows=544 loops=1)
+        Sort Key: kickoff_utc
+        Sort Method: quicksort  Memory: 67kB
+        Buffers: shared hit=115
+        ->  Bitmap Heap Scan on mv_team_match t  (cost=16.50..240.30 rows=544 width=16) (actual time=0.068..0.355 rows=544 loops=1)
+              Recheck Cond: (team_id = 6)
+              Filter: is_finished
+              Heap Blocks: exact=111
+              Buffers: shared hit=115
+              ->  Bitmap Index Scan on idx_mvtm_team_kickoff  (cost=0.00..16.37 rows=544 width=0) (actual time=0.046..0.046 rows=544 loops=1)
+                    Index Cond: (team_id = 6)
+                    Buffers: shared hit=4
+Planning Time: 0.110 ms
+Execution Time: 1.006 ms
+
+Best of 5 runs: before = 6.218 ms, after = 1.006 ms, speed-up = 6.2x
