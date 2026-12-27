@@ -15,7 +15,7 @@ Data: OpenLigaDB, 1. and 2. Bundesliga, seasons 2010/11 to 2025/26 (16 seasons, 
 - **Validation:** points rebuilt from matches equal the official table for 558 of 576 team-seasons. All 18 exceptions belong to 2. Bundesliga 2010/11, where the API's official table is empty. No points deduction was found.
 - **Goal data quality:** 367 matches (3.75%) have a different number of goal rows than final-score goals. 72% of them are missing goal rows (volunteer data entry).
 - **Home advantage did not disappear behind closed doors:** in the 1. Bundesliga the home win rate was 41.0% in 2020/21 (empty stadiums), against 40.2% before and 46.7% after.
-- **Model:** on seasons it never saw (2019-2025) Elo beats the naive baseline: Brier score 0.6135 versus 0.6509 (5.7% better). The Elo favourite wins 51.6% of 1. Bundesliga and 45.1% of 2. Bundesliga test matches.
+- **Model:** on seasons it never saw (2019-2025) Elo beats the naive baseline: Brier score 0.6135 versus 0.6509 (5.7% better): 8.9% better in the 1. Bundesliga but only 2.6% better in the 2. Bundesliga. The Elo favourite wins 51.6% of 1. Bundesliga and 45.1% of 2. Bundesliga test matches.
 - **Honest limits:** the model is much weaker in the 2. Bundesliga, says almost nothing about promoted teams (correlation 0.03), and the simulation is over-confident because ratings are frozen during a simulation. Attendance data in the API is often missing.
 
 ## 2. Workflow and architecture
@@ -50,7 +50,9 @@ The model is a small star schema: three dimensions, two fact tables, a validatio
 
 Indexes cover the columns used in joins and filters: (league, season, matchday), (team, kickoff) for home and away, goals by match, Elo by match, and the materialized view by (team, kickoff).
 
-**[TO FILL: Insert ER diagram image here. Paste the mermaid code from docs/er_diagram.md into mermaid.live and export a PNG.]**
+![Entity-relationship diagram of the PostgreSQL database](screenshots/er_diagram.png)
+
+*Figure 1: Entity-relationship diagram of the PostgreSQL database*
 
 ## 4. Data extraction and completeness
 
@@ -84,7 +86,7 @@ The reason is documented for each row in docs/points_exceptions.csv, so the rule
 | ...fewer goal rows than goals | 112 | 1.14% |
 | ...more goal rows than goals | 103 | 1.05% |
 
-**Main cause:** missing goal rows. 264 of the 367 mismatches (72%) have no or too few goal rows. OpenLigaDB is filled by volunteers, who sometimes forget to enter a goal. The rule last_goal_equals_final_score confirms this from the other side: it fails for 100 matches. The 103 matches with too many rows are not yet explained; likely causes are duplicate entries or corrected goals that were not removed. **[TO FILL: Check 3 to 5 of those matches by hand and write the cause here.]**
+**Main cause:** missing goal rows. 264 of the 367 mismatches (72%) have no or too few goal rows. OpenLigaDB is filled by volunteers, who sometimes forget to enter a goal. The rule last_goal_equals_final_score confirms this from the other side: it fails for 100 matches. The 103 matches with too many rows are only partly explained: in 62 of them (60%) one row is a blank placeholder without minute and scorer. Examples: match 24099 (final 0:0) has one empty goal row, and match 14346 (final 4:0) has a fifth row with minute and scorer missing that shows 5:0. Genuine duplicate entries are rare (2 of the first 10 examples checked). The cause for the other 41 matches is still open.
 
 Both rules are WARN rules, so they are reported but do not stop the pipeline.
 
@@ -171,9 +173,19 @@ The Brier score is the multi-class squared error of the three probabilities (low
 | 2019 | bl2 | 0.6493 | 0.6560 | 1.0% |
 | 2020 | bl2 | 0.6295 | 0.6467 | 2.7% |
 | 2021 | bl2 | 0.6489 | 0.6651 | 2.4% |
+| 2022 | bl2 | 0.6144 | 0.6427 | 4.4% |
+| 2023 | bl2 | 0.6109 | 0.6447 | 5.3% |
+| 2024 | bl2 | 0.6496 | 0.6601 | 1.6% |
+| 2025 | bl2 | 0.6368 | 0.6437 | 1.1% |
+| **bl1 average** | bl1 | 0.5928 | 0.6504 | 8.9% |
+| **bl2 average** | bl2 | 0.6342 | 0.6513 | 2.6% |
 | **All test seasons** | both | **0.6135** | **0.6509** | **5.7%** |
 
-**[TO FILL: Add the 2. Bundesliga rows for 2022 to 2025 from the Model Report Card page, and insert the calibration chart screenshot here.]**
+The calibration chart (Model Report Card page) shows that predicted probabilities follow the actual frequencies closely up to about 75%. In the highest bucket the model is over-confident: it predicts about 91% but the matches are won about 75% of the time (values read from the chart).
+
+![Calibration of the Elo model on the test seasons 2019-2025 (Model Report Card page)](screenshots/calibration_chart.png)
+
+*Figure 2: Calibration of the Elo model on the test seasons 2019-2025 (Model Report Card page)*
 
 **Elo favourite (Query 17, test seasons):** favourite = the side with the higher rating including the home bonus.
 
@@ -184,8 +196,8 @@ The Brier score is the multi-class squared error of the three probabilities (low
 
 ### 8.4 Where the model works and where it does not
 
-- **Works:** it beats the naive baseline in every 1. Bundesliga test season, by 6% to 12%, and the favourite wins twice as often as the underdog (51.6% against 23.7%).
-- **Weak in the 2. Bundesliga:** improvement is only about 1% to 3% in the seasons checked, and favourite and underdog win almost equally often (45.1% against 28.8%). Teams are closer together and upsets are more common.
+- **Works:** it beats the naive baseline in every 1. Bundesliga test season, by 6.3% to 12.2% (8.9% on average), and the favourite wins twice as often as the underdog (51.6% against 23.7%).
+- **Weak in the 2. Bundesliga:** the improvement over the baseline is only 1.0% to 5.3% per season (2.6% on average), and favourite and underdog win almost equally often (45.1% against 28.8%). Teams are closer together and upsets are more common.
 - **Promoted teams:** Elo from the 2. Bundesliga hardly predicts their first season one level up (correlation 0.03).
 - **Draws:** about a quarter of matches are drawn and the model rarely sees a draw as the most likely outcome, which is normal for rating models.
 - **Not modelled:** injuries, transfers, managers, schedule congestion. Ratings need several matches to settle after a season starts.
@@ -203,7 +215,7 @@ The Brier score is the multi-class squared error of the three probabilities (low
 | --- | --- | --- |
 | 1 Raw layer | Every response saved in data/raw; --skip-extract rebuilds the database without the API | 64 raw files |
 | 2 Idempotent loads | INSERT ... ON CONFLICT on every table; goals deleted and inserted in one transaction | Counts unchanged after a second full run (9,792 matches, 27,982 goals) |
-| 3 Incremental mode | --mode incremental downloads only open seasons and loads only matches whose lastUpdateDateTime or finished flag changed | **[TO FILL: run once and screenshot the log: skipped_unchanged]** |
+| 3 Incremental mode | --mode incremental downloads only open seasons and loads only matches whose lastUpdateDateTime or finished flag changed | A real incremental run loaded 0 rows (skipped_unchanged = 9,792); Elo parameters were not refitted; all steps SUCCESS (Appendix C) |
 | 4 Run log | Every step writes start, end, status, rows and error to etl_run_log | Data Health page |
 | 5 Data-quality checks | 20 rules; results in dq_results; an ERROR in the core stage stops the mart refresh | See table below |
 | 6 One command | python -m src.pipeline; own retry decorator with 3 retries (a Prefect flow with retries = 3 is provided in src/flow.py) | Pipeline finished OK |
@@ -267,7 +279,7 @@ The data set is small (about 9,800 matches), so times are in milliseconds and va
 - Complete or replace the attendance data from another source to study crowd effects properly.
 - Host the Streamlit app and the database online (currently runs locally).
 
-## Appendix: how to run
+## Appendix A: how to run
 
 ```
 pip install -r requirements.txt
@@ -280,4 +292,46 @@ python -m streamlit run app/Home.py
 
 Repository layout: src (extract, transform, load, quality, model), sql (schema, indexes, 18 analysis queries, EXPLAIN script), app (Streamlit), tests, scripts, docs (ER diagram, data dictionary, this report).
 
-**[TO FILL: Insert screenshots: etl_run_log and dq_results (Data Health page), pytest result, Model Report Card, Title Race.]**
+## Appendix B: Streamlit application (7 pages)
+
+The app reads SQL only and caches every query. Screenshots below were taken on the real data.
+
+![Page 1: Time Machine Table, 1. Bundesliga 2025/26 after matchday 34](screenshots/time_machine.png)
+
+*Figure 3: Page 1: Time Machine Table, 1. Bundesliga 2025/26 after matchday 34*
+
+![Page 2: Team Profile, Elo rating of 1. FC Heidenheim 1846 over 16 years (2. Bundesliga and 1. Bundesliga)](screenshots/team_profile.png)
+
+*Figure 4: Page 2: Team Profile, Elo rating of 1. FC Heidenheim 1846 over 16 years (2. Bundesliga and 1. Bundesliga)*
+
+![Page 3: Match Predictor, Bayern Munich against Borussia Dortmund with scoreline heatmap](screenshots/match_predictor.png)
+
+*Figure 5: Page 3: Match Predictor, Bayern Munich against Borussia Dortmund with scoreline heatmap*
+
+![Page 4: Title and Relegation Race, title probability per matchday (1. Bundesliga 2025/26)](screenshots/title_race.png)
+
+*Figure 6: Page 4: Title and Relegation Race, title probability per matchday (1. Bundesliga 2025/26)*
+
+![Page 5: Home Advantage Lab, home win rate per season with 2020/21 highlighted](screenshots/home_advantage_lab.png)
+
+*Figure 7: Page 5: Home Advantage Lab, home win rate per season with 2020/21 highlighted*
+
+![Page 6: Model Report Card, Brier score of the Elo model against the naive baseline](screenshots/model_report_card.png)
+
+*Figure 8: Page 6: Model Report Card, Brier score of the Elo model against the naive baseline*
+
+![Page 7: Data Health, latest pipeline steps from etl_run_log (including the incremental run)](screenshots/data_health_run_log.png)
+
+*Figure 9: Page 7: Data Health, latest pipeline steps from etl_run_log (including the incremental run)*
+
+## Appendix C: Pipeline evidence
+
+![Incremental run: python -m src.pipeline --mode incremental. load_core loaded 0 rows (skipped_unchanged=9792), update_elo ran with refit=False, all steps SUCCESS](screenshots/incremental_run.png)
+
+*Figure 10: Incremental run: python -m src.pipeline --mode incremental. load_core loaded 0 rows (skipped_unchanged=9792), update_elo ran with refit=False, all steps SUCCESS*
+
+![pytest: 25 tests passed in 4.39 seconds](screenshots/pytest_25_passed.png)
+
+*Figure 11: pytest: 25 tests passed in 4.39 seconds*
+
+**[TO FILL: Insert a screenshot of the dq_results table (Data Health page, scroll down to the data-quality results).]**
